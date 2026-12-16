@@ -99,7 +99,7 @@ async function bloquearRecursosPesados(page) {
   // --single-process deixa a navegação mais lenta (um único processo faz
   // tudo: rede, render, JS) — o timeout padrão de 30s do Puppeteer passou a
   // estourar em testes reais; 60s dá folga sem mascarar uma falha de verdade.
-  page.setDefaultNavigationTimeout(60000);
+  page.setDefaultNavigationTimeout(120000);
   await page.setRequestInterception(true);
   page.on('request', (req) => {
     const tipo = req.resourceType();
