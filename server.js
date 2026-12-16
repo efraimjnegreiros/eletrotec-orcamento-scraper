@@ -99,7 +99,7 @@ async function bloquearRecursosPesados(page) {
   // --single-process deixa a navegação mais lenta (um único processo faz
   // tudo: rede, render, JS) — o timeout padrão de 30s do Puppeteer passou a
   // estourar em testes reais; 60s dá folga sem mascarar uma falha de verdade.
-  page.setDefaultNavigationTimeout(120000);
+  page.setDefaultNavigationTimeout(45000);
   await page.setRequestInterception(true);
   page.on('request', (req) => {
     const tipo = req.resourceType();
@@ -133,12 +133,12 @@ async function fazerLoginTelecontrol() {
   const page = await browser.newPage();
   await bloquearRecursosPesados(page);
   try {
-    await page.goto(TELECONTROL_LOGIN_URL, { waitUntil: 'networkidle2' });
+    await page.goto(TELECONTROL_LOGIN_URL, { waitUntil: 'domcontentloaded' });
     await page.type('input[type="text"]', TELECONTROL_USER, { delay: 10 });
     await page.type('input[type="password"]', TELECONTROL_PASS, { delay: 10 });
     await Promise.all([
       page.click('button[type="submit"]'),
-      page.waitForNavigation({ waitUntil: 'networkidle2' }).catch(() => {}),
+      page.waitForNavigation({ waitUntil: 'domcontentloaded' }).catch(() => {}),
     ]);
 
     const url = page.url();
@@ -192,8 +192,13 @@ async function buscarTelecontrol({ marcaId, referenciaPeca, descricaoPeca }, ten
 }
 
 async function buscarTelecontrolNaPagina(page, { marcaId, referenciaPeca, descricaoPeca }, tentandoRelogin) {
+  // 'domcontentloaded' em vez de 'networkidle2': o portal da Telecontrol
+  // mantém alguma conexão de fundo (polling/analytics) que nunca "zera" por
+  // 500ms seguidos — com networkidle2 a navegação sempre bate o timeout
+  // configurado (testado com 30s/60s/120s, sempre estourou igual), mesmo com
+  // a página já totalmente carregada e usável.
   await page.goto(`https://posvenda.telecontrol.com.br/assist/login_unico.php?id=${marcaId}`, {
-    waitUntil: 'networkidle2',
+    waitUntil: 'domcontentloaded',
   });
 
   // Sessão pode ter expirado entre o login e esta busca (ex: muito tempo sem
@@ -218,7 +223,7 @@ async function buscarTelecontrolNaPagina(page, { marcaId, referenciaPeca, descri
   const atual = new URL(page.url());
   const diretorio = atual.pathname.replace(/[^/]*$/, '');
   const base = `${atual.origin}${diretorio}tabela_precos.php`;
-  await page.goto(base, { waitUntil: 'networkidle2' });
+  await page.goto(base, { waitUntil: 'domcontentloaded' });
 
   // O formulário real exige um valor pré-selecionado via popup de autocomplete
   // ("a lupa") para o botão "Listar Peças" funcionar via clique/JS. O caminho
@@ -249,7 +254,7 @@ async function buscarTelecontrolNaPagina(page, { marcaId, referenciaPeca, descri
     token_form: formInfo.token_form,
   });
 
-  await page.goto(`${base}?${params.toString()}`, { waitUntil: 'networkidle2' });
+  await page.goto(`${base}?${params.toString()}`, { waitUntil: 'domcontentloaded' });
 
   const bodyText = await page.evaluate(() => document.body.innerText);
   if (/n[aã]o encontrad/i.test(bodyText)) {
