@@ -66,9 +66,12 @@ const TELECONTROL_LOGIN_URL = 'https://posvenda.telecontrol.com.br/assist/extern
 // Plano Free do Render tem só 512MB de RAM pra Node + Chrome inteiros — sem
 // isso o Chrome sozinho já passa desse limite e a instância é derrubada por
 // OOM (visto em teste real: "Ran out of memory (used over 512MB)").
-// --single-process e --no-zygote eliminam o processo separado de renderer
-// (maior consumidor de RAM do Chrome), ao custo de menor isolamento — tradeoff
-// aceitável aqui pois cada busca já roda sozinha (sem concorrência real).
+// NOTA: --single-process/--no-zygote foram testados e REMOVIDOS — reduzem
+// RAM mas travam de verdade (hang, não só lentidão) em páginas com JS mais
+// pesado, como a da Telecontrol (confirmado: timeout sempre em 30/60/120s
+// mesmo numa página que uma requisição HTTP crua carrega em <1s). A economia
+// de memória agora vem só de bloquear imagens/mídia/fonte (maior consumidor
+// por página) e fechar o browser inteiro após cada requisição.
 const CHROME_ARGS = [
   '--no-sandbox',
   '--disable-setuid-sandbox',
@@ -82,9 +85,7 @@ const CHROME_ARGS = [
   '--disable-domain-reliability',
   '--no-first-run',
   '--mute-audio',
-  '--single-process',
-  '--no-zygote',
-  '--js-flags=--max-old-space-size=128',
+  '--js-flags=--max-old-space-size=200',
 ];
 
 let browserPromise = null;
