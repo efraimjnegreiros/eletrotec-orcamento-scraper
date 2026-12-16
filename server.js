@@ -409,17 +409,18 @@ function buscarGoogleShopping(termo) {
   });
 }
 
+// DESATIVADO TEMPORARIAMENTE: a página da Telecontrol é pesada demais pro
+// plano Free do Render (512MB) — com --single-process o Chrome trava de
+// verdade nela (timeout sempre, mesmo em 120s), sem single-process ele
+// completa mas estoura memória e derruba a instância inteira (o que também
+// tiraria do ar Mercado Livre/Shopee/Google Shopping até o serviço voltar).
+// Responde erro na hora, sem nunca abrir o Chrome pra essa rota — o chamador
+// (api-node) já trata qualquer `encontrada:false` como "cai pro marketplace".
 app.post('/telecontrol/buscar', async (req, res) => {
-  try {
-    const { marcaId, referenciaPeca, descricaoPeca } = req.body;
-    if (!marcaId) return res.status(400).json({ erro: 'marcaId é obrigatório' });
-    const resultado = await buscarTelecontrol({ marcaId, referenciaPeca, descricaoPeca });
-    res.json(resultado);
-  } catch (e) {
-    res.status(500).json({ encontrada: false, erro: e.message });
-  } finally {
-    await encerrarBrowser();
-  }
+  res.status(503).json({
+    encontrada: false,
+    erro: 'Telecontrol temporariamente desativado neste serviço (limite de memória do plano Free do Render) — caindo para marketplace.',
+  });
 });
 
 app.post('/mercadolivre/buscar', async (req, res) => {
