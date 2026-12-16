@@ -43,15 +43,65 @@ const TELECONTROL_USER = process.env.TELECONTROL_USER;
 const TELECONTROL_PASS = process.env.TELECONTROL_PASS;
 const TELECONTROL_LOGIN_URL = 'https://posvenda.telecontrol.com.br/assist/externos/login_posvenda_new.php';
 
+// Plano Free do Render tem só 512MB de RAM pra Node + Chrome inteiros — sem
+// isso o Chrome sozinho já passa desse limite e a instância é derrubada por
+// OOM (visto em teste real: "Ran out of memory (used over 512MB)").
+// --single-process e --no-zygote eliminam o processo separado de renderer
+// (maior consumidor de RAM do Chrome), ao custo de menor isolamento — tradeoff
+// aceitável aqui pois cada busca já roda sozinha (sem concorrência real).
+const CHROME_ARGS = [
+  '--no-sandbox',
+  '--disable-setuid-sandbox',
+  '--disable-dev-shm-usage',
+  '--disable-gpu',
+  '--disable-extensions',
+  '--disable-background-networking',
+  '--disable-background-timer-throttling',
+  '--disable-breakpad',
+  '--disable-component-update',
+  '--disable-domain-reliability',
+  '--no-first-run',
+  '--mute-audio',
+  '--single-process',
+  '--no-zygote',
+  '--js-flags=--max-old-space-size=128',
+];
+
 let browserPromise = null;
 function getBrowser() {
   if (!browserPromise) {
     browserPromise = puppeteer.launch({
       headless: 'new',
-      args: ['--no-sandbox', '--disable-setuid-sandbox'],
+      args: CHROME_ARGS,
     });
   }
   return browserPromise;
+}
+
+// Fecha o browser inteiro ao final de cada requisição de topo (em vez de
+// manter 1 instância viva pra sempre) — cada busca já é esporádica (disparada
+// manualmente ao gerar orçamento), então o custo de relançar o Chrome
+// (~1-2s) é pequeno comparado ao risco de acumular memória entre chamadas
+// até estourar os 512MB do plano Free.
+async function encerrarBrowser() {
+  if (!browserPromise) return;
+  const browser = await browserPromise.catch(() => null);
+  browserPromise = null;
+  telecontrolLoggedIn = false;
+  if (browser) await browser.close().catch(() => {});
+}
+
+// Bloqueia imagens/fontes/mídia — é o maior consumidor de RAM por página,
+// principalmente nos marketplaces (Mercado Livre/Shopee/Google Shopping têm
+// grades inteiras de fotos de produto) e não é necessário pra extrair
+// texto/preço via seletor CSS.
+async function bloquearRecursosPesados(page) {
+  await page.setRequestInterception(true);
+  page.on('request', (req) => {
+    const tipo = req.resourceType();
+    if (tipo === 'image' || tipo === 'media' || tipo === 'font') req.abort();
+    else req.continue();
+  });
 }
 
 // BUG CORRIGIDO: antes havia UMA página Puppeteer (`telecontrolPage`) reusada
@@ -77,6 +127,7 @@ let loginEmAndamento = null; // mutex: evita 2 logins simultâneos
 async function fazerLoginTelecontrol() {
   const browser = await getBrowser();
   const page = await browser.newPage();
+  await bloquearRecursosPesados(page);
   try {
     await page.goto(TELECONTROL_LOGIN_URL, { waitUntil: 'networkidle2' });
     await page.type('input[type="text"]', TELECONTROL_USER, { delay: 10 });
@@ -128,6 +179,7 @@ async function buscarTelecontrol({ marcaId, referenciaPeca, descricaoPeca }, ten
   await garantirLoginTelecontrol();
   const browser = await getBrowser();
   const page = await browser.newPage(); // página isolada por busca — ver comentário acima de garantirLoginTelecontrol
+  await bloquearRecursosPesados(page);
   try {
     return await buscarTelecontrolNaPagina(page, { marcaId, referenciaPeca, descricaoPeca }, tentandoRelogin);
   } finally {
@@ -243,6 +295,7 @@ async function buscarTelecontrolNaPagina(page, { marcaId, referenciaPeca, descri
 async function buscarMarketplaceGenerico({ url, seletorItem, seletorTitulo, seletorPreco, seletorLink, origem }) {
   const browser = await getBrowser();
   const page = await browser.newPage();
+  await bloquearRecursosPesados(page);
   try {
     await page.setUserAgent(
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
@@ -334,6 +387,8 @@ app.post('/telecontrol/buscar', async (req, res) => {
     res.json(resultado);
   } catch (e) {
     res.status(500).json({ encontrada: false, erro: e.message });
+  } finally {
+    await encerrarBrowser();
   }
 });
 
@@ -343,6 +398,8 @@ app.post('/mercadolivre/buscar', async (req, res) => {
     res.json(resultado);
   } catch (e) {
     res.status(500).json({ encontrada: false, erro: e.message });
+  } finally {
+    await encerrarBrowser();
   }
 });
 
@@ -352,6 +409,8 @@ app.post('/shopee/buscar', async (req, res) => {
     res.json(resultado);
   } catch (e) {
     res.status(500).json({ encontrada: false, erro: e.message });
+  } finally {
+    await encerrarBrowser();
   }
 });
 
@@ -361,6 +420,8 @@ app.post('/google-shopping/buscar', async (req, res) => {
     res.json(resultado);
   } catch (e) {
     res.status(500).json({ encontrada: false, erro: e.message });
+  } finally {
+    await encerrarBrowser();
   }
 });
 
