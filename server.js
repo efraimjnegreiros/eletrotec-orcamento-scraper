@@ -39,6 +39,26 @@ app.get('/debug', (req, res) => {
   });
 });
 
+// Diagnóstico temporário — isola se um "Navigation timeout" na Telecontrol é
+// bloqueio/lentidão de REDE (ex: IP do Render bloqueado/limitado pelo
+// WAF/Cloudflare da Telecontrol) ou algo específico do Puppeteer/Chrome,
+// fazendo uma requisição HTTP crua (sem navegador) pro mesmo domínio.
+app.get('/debug-rede', async (req, res) => {
+  const inicio = Date.now();
+  try {
+    const resp = await fetch('https://posvenda.telecontrol.com.br/assist/externos/login_posvenda_new.php', {
+      signal: AbortSignal.timeout(20000),
+    });
+    const corpo = await resp.text();
+    res.json({
+      ok: true, status: resp.status, ms: Date.now() - inicio,
+      tamanhoCorpo: corpo.length, trecho: corpo.slice(0, 300),
+    });
+  } catch (e) {
+    res.json({ ok: false, erro: e.message, ms: Date.now() - inicio });
+  }
+});
+
 const TELECONTROL_USER = process.env.TELECONTROL_USER;
 const TELECONTROL_PASS = process.env.TELECONTROL_PASS;
 const TELECONTROL_LOGIN_URL = 'https://posvenda.telecontrol.com.br/assist/externos/login_posvenda_new.php';
